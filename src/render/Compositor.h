@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include "core/Model.h"
 #include "gfx/Gfx.h"
 #include "video/VideoPlayer.h"
@@ -23,6 +24,10 @@ public:
     void trigger(Project& p, int layerIndex, int column);
     void triggerColumn(Project& p, int column);
     int  lastColumn() const { return m_lastColumn; }      // última coluna posta no ar (-1 = nenhuma)
+    // tempo (BPM): batidas desde a origem, contínuas quando o BPM muda
+    double beats() const { return m_beats; }
+    void   tapTempo(Project& p);                       // carregar no ritmo (4+ toques afinam)
+    void   resyncBeat() { m_beatOrigin = m_now; m_beatsAtOrigin = std::ceil(m_beats - 0.5); }   // "1" agora
     void stopLayer(Project& p, int layerIndex);
     void stopAll(Project& p);
     void restartLayer(int layerIndex, Project& p);
@@ -82,6 +87,10 @@ private:
     int      m_prevCol = -1;
     int      m_prevStack = 0;
     int      m_lastColumn = -1;
+    double   m_beatOrigin = 0, m_beatsAtOrigin = 0, m_beats = 0;
+    float    m_beatBpm = 0;
+    std::vector<double> m_taps;
+    std::vector<float> slicePolys(const Project& p, const Layer* l) const;
     RenderTarget m_prevRT;
     std::map<uint32_t, RenderTarget> m_prevScreenRT;
     std::set<uint32_t> m_prevScreenReq, m_prevScreenActive;

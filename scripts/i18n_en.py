@@ -1,6 +1,62 @@
 # Dicionário PT -> EN do PLAYERSLICE. Gera src/core/I18nStrings.inc
 # Correr:  python scripts/i18n_en.py   (falha se alguma frase da interface não tiver tradução)
 EN = {
+'Ondas op-art':'Op-art waves','Mapping (caixas e paredes)':'Mapping (boxes and walls)',
+'Riscas onduladas em movimento (zebra), ficam muito bem em caixas e cubos.':'Moving wavy stripes (zebra), great on boxes and cubes.',
+'Grelha néon':'Neon grid','Grelha de linhas com varrimento na batida (o look clássico de mapping; também ajuda a alinhar).':'Line grid with a sweep on the beat (the classic mapping look; also helps alignment).',
+'Riscas diagonais':'Diagonal stripes','Riscas a deslizar (tipo bengala de Natal ou fita de obras).':'Sliding stripes (candy cane or caution tape style).',
+'Mosaico vitral':'Stained-glass mosaic','Mosaico caleidoscópico em azulejos (Complexidade = segmentos).':'Kaleidoscopic tile mosaic (Complexity = segments).',
+'Manchas de luz':'Light blobs','Manchas de luz a deslizar sobre pontos de LED.':'Light blobs gliding over LED dots.',
+'Hexágonos':'Hexagons','Favo de hexágonos que se acendem com a batida.':'Honeycomb of hexagons lighting up with the beat.',
+'Labirinto':'Maze','Linhas curvas em labirinto com cor a fluir (Complexidade > metade = muda na batida).':'Curved maze lines with flowing color (Complexity above half = changes on the beat).',
+'Pontos meio-tom':'Halftone dots','Pontos que crescem e encolhem em onda.':'Dots growing and shrinking in a wave.',
+'Padrões para mapping (como o WallSpell): Ondas op-art, Grelha néon, Riscas diagonais, Mosaico vitral, Manchas de luz, Hexágonos, Labirinto e Pontos meio-tom — loops perfeitos para projetar em caixas, cubos e paredes com as slices (Editar pontos).':'Mapping patterns (like WallSpell): Op-art waves, Neon grid, Diagonal stripes, Stained-glass mosaic, Light blobs, Hexagons, Maze and Halftone dots — seamless loops to project on boxes, cubes and walls with slices (Edit points).',
+'24. Mapping em caixas':'24. Mapping on boxes',
+'Para projetar numa caixa: na Saída avançada cria uma slice por face visível e em Editar pontos arrasta os 4 cantos de cada slice para os cantos da face. Depois põe um gerador do grupo Mapping (ou um vídeo em loop) na layer: cada face mostra o padrão com a perspetiva certa. Começa pela Grelha néon para alinhar.':'To project on a box: in Advanced Output create one slice per visible face and in Edit points drag each slice\'s 4 corners to the face corners. Then put a Mapping group generator (or a looping video) on the layer: each face shows the pattern with the right perspective. Start with Neon grid to align.',
+'Tap tempo (BPM)':'Tap tempo (BPM)','Ressincronizar batida (1)':'Resync beat (1)','Texto':'Text',
+'Novo gerador VJ (BPM)':'New VJ generator (BPM)','Novo texto':'New text','Cor A':'Color A','Cor B':'Color B','Trocar':'Swap',
+'Contorno + luzes a correr':'Outline + running lights','Radar':'Radar','Sequência por slice':'Sequence per slice','Strobe por grupos':'Strobe by groups',
+'Animação':'Animation','Luzes por slice':'Lights per slice','Preenchimento':'Fill',
+'Usa as formas das slices da Saída avançada (recorte de entrada).':'Uses the slice shapes from Advanced Output (input crop).',
+'Intensidade':'Intensity','Rasto':'Trail','Complexidade':'Complexity','Batida (BPM)':'Beat (BPM)','Seguir o BPM da composição':'Follow the composition BPM',
+'Batidas por impulso':'Beats per pulse','1 = em cada batida · 4 = uma vez por compasso · 1/2 = duas vezes por batida':'1 = every beat · 4 = once per bar · 1/2 = twice per beat',
+'Pulsar com a batida':'Pulse with the beat','Fundo transparente (por cima de vídeo)':'Transparent background (over video)',
+'BPM: %.1f — muda no topo (TAP) ou por OSC.':'BPM: %.1f — change it at the top (TAP) or via OSC.',
+'Letra':'Font','procurar...':'search...','Negrito':'Bold','Itálico':'Italic','Esquerda':'Left','Centro':'Center','Direita':'Right','Alinhamento':'Alignment',
+'O texto é desenhado ao tamanho da layer (região) e tem fundo transparente.':'The text is drawn at the layer (region) size with a transparent background.',
+'Gerador VJ':'VJ generator','TAP do BPM / ressincronizar a batida':'BPM TAP / resync the beat','Definir o BPM':'Set the BPM',
+'21. Geradores VJ e BPM':'21. VJ generators and BPM',
+'Botão direito numa célula vazia → Novo gerador VJ. No painel Clip escolhes o tipo, as cores, a velocidade e quantas batidas por impulso. O BPM está na barra de cima: carrega em TAP ao ritmo da música e no 1 para acertar o início do compasso. Ativa Fundo transparente para pôr o gerador numa layer por cima de vídeo.':'Right-click an empty cell → New VJ generator. In the Clip panel choose the type, colors, speed and beats per pulse. The BPM is in the top bar: press TAP to the music and 1 to set the start of the bar. Enable Transparent background to put the generator on a layer over video.',
+'22. Contorno das slices':'22. Slice outlines',
+'O gerador Contorno das slices desenha néon à volta de cada slice da Saída avançada (recorte de entrada): luzes a correr, radar, sequência ou strobe por grupos. Põe-no numa layer por cima para realçar as formas dos ledwalls.':'The Slice outlines generator draws neon around each Advanced Output slice (input crop): running lights, radar, sequence or strobe by groups. Put it on a top layer to highlight the LED wall shapes.',
+'23. Texto':'23. Text',
+'Botão direito numa célula → Novo texto. Escreve o texto no painel Clip, escolhe a letra e a cor. O texto ocupa a região da layer e tem fundo transparente: põe-no numa layer por cima dos vídeos (ex.: letras de cânticos, nomes de oradores).':'Right-click a cell → New text. Type the text in the Clip panel and choose the font and color. The text fills the layer region with a transparent background: put it on a layer above the videos (e.g. song lyrics, speaker names).',
+'Geradores VJ com BPM (como um plugin): Túnel, Caleidoscópio, Strobe, Barras, Plasma, Estrelas, Grelha retro, Ondas, Laser, Xadrez, Espiral e efeitos calmos para igrejas e ambiente (Raios de luz, Gradiente, Bokeh, Nuvens, Partículas, Cor lisa). Botão direito numa célula → Novo gerador VJ.':'BPM-synced VJ generators (like a plugin): Tunnel, Kaleidoscope, Strobe, Bars, Plasma, Stars, Retro grid, Waves, Laser, Checkerboard, Spiral and calm effects for churches and ambience (Light rays, Gradient, Bokeh, Clouds, Particles, Solid color). Right-click a cell → New VJ generator.',
+'Contorno das slices (como o SliceTracer): contornos néon à volta de cada slice da Saída avançada, com luzes a correr, radar, sequência por slice ou strobe por grupos.':'Slice outlines (like SliceTracer): neon outlines around each Advanced Output slice, with running lights, radar, sequence per slice or strobe by groups.',
+'BPM na barra de cima: valor, TAP (carregar ao ritmo), 1 = ressincronizar e luzes da batida. Atalhos configuráveis e OSC (/composition/tempocontroller/tempotap, /playerslice/bpm).':'BPM in the top bar: value, TAP (press to the beat), 1 = resync and beat lights. Configurable shortcuts and OSC (/composition/tempocontroller/tempotap, /playerslice/bpm).',
+'Texto como fonte: botão direito numa célula → Novo texto. Escolhe a letra do Windows, tamanho, negrito/itálico, cor e alinhamento; fundo transparente para pôr por cima de vídeo.':'Text as a source: right-click a cell → New text. Choose a Windows font, size, bold/italic, color and alignment; transparent background to put it over video.',
+'BPM da composição (geradores VJ). Arrasta, duplo clique para escrever.':'Composition BPM (VJ generators). Drag, double-click to type.',
+'Carrega ao ritmo da música (4 vezes ou mais) para acertar o BPM.':'Press to the beat of the music (4 times or more) to set the BPM.',
+'Ressincronizar: a batida «1» passa a ser agora.':'Resync: beat «1» is now.',
+'Túnel':'Tunnel','Festa / energético':'Party / energetic','Anéis a vir na tua direção, mais rápidos com a batida.':'Rings coming towards you, faster with the beat.',
+'Caleidoscópio':'Kaleidoscope','Padrão espelhado em segmentos (Complexidade = nº de segmentos).':'Mirrored pattern in segments (Complexity = number of segments).',
+'Flash em cada batida (Tamanho = duração do flash).':'Flash on every beat (Size = flash length).',
+'Barras':'Bars','Barras que se acendem em sequência com a batida.':'Bars lighting up in sequence with the beat.',
+'Plasma':'Plasma','Ondas de cor líquidas.':'Liquid color waves.',
+'Estrelas':'Stars','Campo de estrelas a voar (Complexidade = quantidade).':'Flying starfield (Complexity = amount).',
+'Grelha retro':'Retro grid','Chão em grelha néon com sol, estilo anos 80.':'Neon grid floor with a sun, 80s style.',
+'Ondas da batida':'Beat waves','Círculos que nascem no centro em cada batida.':'Circles born in the center on every beat.',
+'Laser':'Laser','Leque de raios laser a varrer (Complexidade = nº de raios).':'Fan of sweeping laser beams (Complexity = number of beams).',
+'Xadrez':'Checkerboard','Quadrados que trocam a cada batida.':'Squares that swap on every beat.',
+'Espiral':'Spiral','Espiral hipnótica a rodar.':'Rotating hypnotic spiral.',
+'Raios de luz':'Light rays','Calmo / igreja / ambiente':'Calm / church / ambience','Feixes de luz suaves de cima (igreja, palco).':'Soft light beams from above (church, stage).',
+'Gradiente suave':'Soft gradient','Duas cores a fluir devagar (fundo para louvor/oradores).':'Two colors flowing slowly (background for worship/speakers).',
+'Bokeh':'Bokeh','Círculos desfocados a flutuar.':'Floating blurred circles.',
+'Nuvens':'Clouds','Fumo/nuvens a mover devagar.':'Slowly moving smoke/clouds.',
+'Partículas':'Particles','Pó de luz a subir suavemente.':'Light dust rising gently.',
+'Cor lisa':'Solid color','Uma só cor (pulsa com a batida se quiseres).':'A single color (pulses with the beat if you want).',
+'Contorno das slices':'Slice outlines','Slices (Saída avançada)':'Slices (Advanced Output)',
+'Contornos néon à volta de cada slice da Saída avançada, com luzes a correr, radar, sequência ou strobe (como o SliceTracer).':'Neon outlines around each Advanced Output slice, with running lights, radar, sequence or strobe (like SliceTracer).',
 'Posição (canto superior esquerdo)':'Position (top-left corner)','X / Y':'X / Y','Arrasta ou faz duplo clique para escrever (píxeis).':'Drag or double-click to type (pixels).',
 'Resolução':'Resolution','Largura × Altura':'Width × Height',
 'Largura × altura em píxeis (ex.: 1920 × 1080). Duplo clique para escrever.':'Width × height in pixels (e.g. 1920 × 1080). Double-click to type.',
@@ -600,12 +656,12 @@ if __name__ == '__main__':
     def add(k):
         k = k.split('##')[0]
         if k and k not in keys: keys.append(k)
-    for f in sorted(glob.glob(os.path.join(root, 'src', '**', '*.cpp'), recursive=True)):
+    for f in sorted(glob.glob(os.path.join(root, 'src', '**', '*.cpp'), recursive=True)) + [os.path.join(root, 'src', 'core', 'Generators.h')]:
         s = open(f, encoding='utf-8').read()
         for m in re.finditer(r'\bT\("((?:[^"\\]|\\.)*)"\)', s): add(m.group(1))
         for m in re.finditer(r'winTitle\("((?:[^"\\]|\\.)*)"', s): add(m.group(1))
         for name in ('kActionNames[] = {', 'const char* tabs[] = {', 'const Step steps[] = {', 'const Rel rels[] = {',
-                     'static const std::vector<EffectDef> cat = {'):
+                     'static const std::vector<EffectDef> cat = {', 'kGenerators[] = {'):
             if name in s:
                 i = s.index(name); blk = s[i:s.index('};', i)]
                 for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', blk):

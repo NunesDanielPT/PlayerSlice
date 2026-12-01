@@ -712,6 +712,38 @@ void drawUI(App& app) {
             ImGui::PopStyleColor(2);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Liga/desliga o test pattern animado em todas as saídas (para ver se há quebras de fps)."));
         }
+        // BPM (geradores VJ): valor, TAP, ressincronizar e ponto da batida
+        {
+            ImGui::SameLine(0, 18);
+            Project& pj = app.project;
+            double b = app.comp.beats();
+            float ph = (float)(b - std::floor(b));
+            int beatInBar = ((int)std::floor(b) % 4 + 4) % 4;
+            ImVec2 cp = ImGui::GetCursorScreenPos();
+            float h = ImGui::GetFrameHeight();
+            ImDrawList* d = ImGui::GetWindowDrawList();
+            for (int k = 0; k < 4; ++k) {
+                bool on = k == beatInBar;
+                int a = on ? (int)(80 + 175 * std::exp(-ph * 4.f)) : 50;
+                d->AddCircleFilled(ImVec2(cp.x + 5 + k * 10, cp.y + h * 0.5f), 3.5f, k == 0 ? IM_COL32(255, 80, 80, a) : IM_COL32(64, 224, 192, a));
+            }
+            ImGui::Dummy(ImVec2(40, h));
+            ImGui::SameLine(0, 4);
+            ImGui::SetNextItemWidth(62);
+            float bpm = pj.comp.bpm;
+            if (ImGui::DragFloat("##bpm", &bpm, 0.1f, 20.f, 400.f, "%.1f")) { pj.comp.bpm = std::clamp(bpm, 20.f, 400.f); app.markDirty(); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("BPM da composição (geradores VJ). Arrasta, duplo clique para escrever."));
+            ImGui::SameLine(0, 2);
+            ImGui::TextDisabled("BPM");
+            ImGui::SameLine(0, 4);
+            const KeyBinding& kb = settings().keys[(int)Action::TapTempo];
+            std::string tl = std::string("TAP") + (kb.key ? " (" + bindingLabel(kb) + ")" : "") + "###tapbtn";
+            if (ImGui::SmallButton(tl.c_str())) app.comp.tapTempo(pj);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Carrega ao ritmo da música (4 vezes ou mais) para acertar o BPM."));
+            ImGui::SameLine(0, 2);
+            if (ImGui::SmallButton("1###resyncbtn")) app.comp.resyncBeat();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Ressincronizar: a batida «1» passa a ser agora."));
+        }
         // indicador à direita na barra de menus
         const char* st = app.anyLive() ? T("● NO AR") : T("○ saídas desligadas");
         float tw = ImGui::CalcTextSize(st).x;

@@ -41,6 +41,7 @@ static const char* kActionNames[] = {
     "Disparar coluna 6", "Disparar coluna 7", "Disparar coluna 8", "Disparar coluna 9",
     "Stack anterior", "Stack seguinte", "Nova stack",
     "Cue seguinte (GO)", "Cue anterior",
+    "Tap tempo (BPM)", "Ressincronizar batida (1)",
 };
 static_assert(sizeof(kActionNames) / sizeof(kActionNames[0]) == (int)Action::Count, "nomes das ações");
 
@@ -51,6 +52,7 @@ static const char* kActionIds[] = {
     "column1", "column2", "column3", "column4", "column5", "column6", "column7", "column8", "column9",
     "prevStack", "nextStack", "newStack",
     "cueGo", "cueBack",
+    "tapTempo", "resyncBeat",
 };
 static_assert(sizeof(kActionIds) / sizeof(kActionIds[0]) == (int)Action::Count, "ids das ações");
 

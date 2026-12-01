@@ -5,10 +5,14 @@
 #include "core/I18n.h"
 #include "app/App.h"
 #include "video/Thumbnail.h"
+#include "core/Generators.h"
+#include "gfx/TextRender.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <cctype>
 
 namespace ps {
 
@@ -339,6 +343,109 @@ static void clipTransport(App& app, Layer& l, int ci, Clip& c, double fileDur) {
     if (param(app, T("Trim Out (s)"), &fout, 0, (float)dur, (float)dur, "%.2f s")) { double o = std::clamp((double)fout, c.trimIn + 0.1, dur); c.trimOut = o >= dur - 0.001 ? 0.0 : o; }
 }
 
+// cor 0xAABBGGRR editável
+static bool colorAbgr(App& app, const char* label, uint32_t& c) {
+    float f[3] = {(c & 0xFF) / 255.f, ((c >> 8) & 0xFF) / 255.f, ((c >> 16) & 0xFF) / 255.f};
+    if (ImGui::IsItemActivated()) app.checkpoint();
+    bool ch = ImGui::ColorEdit3(label, f, ImGuiColorEditFlags_NoInputs);
+    if (ImGui::IsItemActivated()) app.checkpoint();
+    if (ch) {
+        auto b = [](float v) { return (uint32_t)std::lround(std::clamp(v, 0.f, 1.f) * 255.f); };
+        c = 0xFF000000u | (b(f[2]) << 16) | (b(f[1]) << 8) | b(f[0]);
+        app.markDirty();
+    }
+    return ch;
+}
+
+// gerador VJ (BPM)
+static void generatorControls(App& app, Clip& c) {
+    GenParams& g = c.gen;
+    int t = std::clamp(g.type, 0, kGeneratorCount - 1);
+    if (ImGui::BeginCombo(T("Tipo##gen"), T(kGenerators[t].name))) {
+        const char* lastGroup = "";
+        for (int i = 0; i < kGeneratorCount; ++i) {
+            if (strcmp(lastGroup, kGenerators[i].group) != 0) { ImGui::TextDisabled("%s", T(kGenerators[i].group)); lastGroup = kGenerators[i].group; }
+            if (ImGui::Selectable(T(kGenerators[i].name), i == t)) {
+                app.checkpoint();
+                bool defaultName = c.name == T(kGenerators[t].name);
+                g.type = i; g.colorA = kGenerators[i].colorA; g.colorB = kGenerators[i].colorB;
+                if (defaultName) c.name = T(kGenerators[i].name);
+                app.markDirty();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T(kGenerators[i].hint));
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextWrapped("%s", T(kGenerators[t].hint));
+    colorAbgr(app, T("Cor A##gen"), g.colorA);
+    ImGui::SameLine();
+    colorAbgr(app, T("Cor B##gen"), g.colorB);
+    ImGui::SameLine();
+    if (ImGui::SmallButton(T("Trocar##gencol"))) { app.checkpoint(); std::swap(g.colorA, g.colorB); app.markDirty(); }
+    if (t == kGenSliceTracer) {
+        const char* modes[] = {T("Contorno + luzes a correr"), T("Radar"), T("Sequência por slice"), T("Strobe por grupos")};
+        if (ImGui::Combo(T("Animação##gen"), &g.mode, modes, 4)) { app.checkpoint(); app.markDirty(); }
+        if (g.mode == 0) {
+            if (ImGui::SliderInt(T("Luzes por slice"), &g.traces, 1, 4)) app.markDirty();
+            if (ImGui::IsItemActivated()) app.checkpoint();
+        }
+        param(app, T("Preenchimento"), &g.fill, 0, 1, 0, "%.2f");
+        ImGui::TextDisabled("%s", T("Usa as formas das slices da Saída avançada (recorte de entrada)."));
+    }
+    param(app, T("Velocidade##gen"), &g.speed, 0, 4, 1, "%.2fx");
+    param(app, T("Tamanho##gen"), &g.size, 0, 1, 0.5f, "%.2f");
+    param(app, T("Intensidade##gen"), &g.intensity, 0, 1, 0.5f, "%.2f");
+    param(app, t == kGenSliceTracer ? T("Rasto##gen") : T("Complexidade##gen"), &g.complexity, 0, 1, 0.5f, "%.2f");
+    ImGui::SeparatorText(T("Batida (BPM)"));
+    if (ImGui::Checkbox(T("Seguir o BPM da composição"), &g.beatSync)) { app.checkpoint(); app.markDirty(); }
+    {
+        const float divs[] = {0.25f, 0.5f, 1.f, 2.f, 4.f, 8.f};
+        const char* names[] = {"1/4", "1/2", "1", "2", "4", "8"};
+        int cur = 2;
+        for (int i = 0; i < 6; ++i) if (std::fabs(divs[i] - g.beatDiv) < 1e-3f) cur = i;
+        if (ImGui::Combo(T("Batidas por impulso"), &cur, names, 6)) { app.checkpoint(); g.beatDiv = divs[cur]; app.markDirty(); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("1 = em cada batida · 4 = uma vez por compasso · 1/2 = duas vezes por batida"));
+    }
+    param(app, T("Pulsar com a batida"), &g.pulse, 0, 1, 0.7f, "%.2f");
+    if (ImGui::Checkbox(T("Fundo transparente (por cima de vídeo)"), &g.transparent)) { app.checkpoint(); app.markDirty(); }
+    ImGui::TextDisabled(T("BPM: %.1f — muda no topo (TAP) ou por OSC."), app.project.comp.bpm);
+}
+
+// texto como fonte (INPUT de texto)
+static void textControls(App& app, Clip& c) {
+    TextParams& t = c.txt;
+    char buf[2048];
+    snprintf(buf, sizeof(buf), "%s", t.text.c_str());
+    if (ImGui::InputTextMultiline("##txt", buf, sizeof(buf), ImVec2(-1, ImGui::GetTextLineHeight() * 4.5f))) { t.text = buf; app.markDirty(); }
+    if (ImGui::IsItemActivated()) app.checkpoint();
+    const auto& fonts = systemFonts();
+    if (ImGui::BeginCombo(T("Letra##txt"), t.font.c_str(), ImGuiComboFlags_HeightLarge)) {
+        static char filter[64] = "";
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##ff", T("procurar..."), filter, sizeof(filter));
+        std::string fl = filter;
+        for (auto& ch : fl) ch = (char)tolower((unsigned char)ch);
+        for (auto& f : fonts) {
+            if (!fl.empty()) {
+                std::string lf = f;
+                for (auto& ch : lf) ch = (char)tolower((unsigned char)ch);
+                if (lf.find(fl) == std::string::npos) continue;
+            }
+            if (ImGui::Selectable(f.c_str(), f == t.font)) { app.checkpoint(); t.font = f; app.markDirty(); }
+        }
+        ImGui::EndCombo();
+    }
+    param(app, T("Tamanho (px)##txt"), &t.size, 8, 1000, 160, "%.0f px");
+    if (ImGui::Checkbox(T("Negrito"), &t.bold)) { app.checkpoint(); app.markDirty(); }
+    ImGui::SameLine();
+    if (ImGui::Checkbox(T("Itálico"), &t.italic)) { app.checkpoint(); app.markDirty(); }
+    ImGui::SameLine();
+    colorAbgr(app, T("Cor##txt"), t.color);
+    const char* al[] = {T("Esquerda"), T("Centro"), T("Direita")};
+    if (ImGui::Combo(T("Alinhamento"), &t.align, al, 3)) { app.checkpoint(); app.markDirty(); }
+    ImGui::TextDisabled("%s", T("O texto é desenhado ao tamanho da layer (região) e tem fundo transparente."));
+}
+
 static void clipPanel(App& app) {
     if (!beginPanel("Clip", "props_clip", &app.ui.panel.propClip, IM_COL32(40, 128, 110, 255))) return;
     Project& p = app.project;
@@ -352,9 +459,9 @@ static void clipPanel(App& app) {
     Clip& c = l.clips[ci];
     inputTextStd(T("Nome##clip"), c.name);
     undoOnActivate(app);
-    ImGui::TextWrapped("%s", c.path.c_str());
+    if (!isSyntheticPath(c.path)) ImGui::TextWrapped("%s", c.path.c_str());
     auto th = ThumbnailCache::get().request(c.path);
-    if (th->state == ThumbnailCache::Entry::State::Ready) {
+    if (th->state == ThumbnailCache::Entry::State::Ready && !isSyntheticPath(c.path)) {
         const MediaInfo& mi = th->info;
         ImGui::TextColored(ImVec4(0.6f, 0.85f, 0.8f, 1), "%dx%d  ·  %.2f fps  ·  %.1f s  ·  %s", mi.width, mi.height, mi.fps, mi.duration, mi.codec.c_str());
         if (l.useRegion && (std::abs(l.region.w - mi.width) > 0.5f || std::abs(l.region.h - mi.height) > 0.5f))
@@ -369,7 +476,10 @@ static void clipPanel(App& app) {
     if (ImGui::SmallButton(T("Colar definições"))) pasteClipSettings(app);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", T("Cola nos clips selecionados (Ctrl/Shift+clique para escolher vários) — Ctrl+Shift+V."));
-    if (ImGui::CollapsingHeader(T("Transporte##clip"), ImGuiTreeNodeFlags_DefaultOpen))
+    const bool synth = isSyntheticPath(c.path);
+    if (isGeneratorPath(c.path) && ImGui::CollapsingHeader(T("Gerador VJ##clip"), ImGuiTreeNodeFlags_DefaultOpen)) generatorControls(app, c);
+    if (isTextPath(c.path) && ImGui::CollapsingHeader(T("Texto##clip"), ImGuiTreeNodeFlags_DefaultOpen)) textControls(app, c);
+    if (!synth && ImGui::CollapsingHeader(T("Transporte##clip"), ImGuiTreeNodeFlags_DefaultOpen))
         clipTransport(app, l, ci, c, th->state == ThumbnailCache::Entry::State::Ready ? th->info.duration : 0);
     if (VideoPlayer* v = app.comp.activePlayer(l.id); v && l.activeColumn == ci) {
         MediaInfo mi = v->info();
@@ -383,7 +493,7 @@ static void clipPanel(App& app) {
         param(app, T("Velocidade"), &c.speed, 0, 4, 1, "%.2fx");
         param(app, T("Opacidade"), &c.opacity, 0, 1, 1, "%.2f");
     }
-    if (ImGui::CollapsingHeader(T("Áudio##clip"), ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!isSyntheticPath(c.path) && ImGui::CollapsingHeader(T("Áudio##clip"), ImGuiTreeNodeFlags_DefaultOpen)) {
         int chs = th->state == ThumbnailCache::Entry::State::Ready ? th->info.audioChannels : 0;
         if (chs > 0) ImGui::TextDisabled(T("%s · %d canal(is) · %d Hz"), th->info.audioCodec.c_str(), chs, th->info.audioRate);
         else ImGui::TextDisabled("%s", T("Este ficheiro não tem som."));

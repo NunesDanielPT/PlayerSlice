@@ -239,6 +239,16 @@ static json clipJ(const Clip& cl) {
         if (cl.tcMode != TcMode::Off) { cj["tcMode"] = (int)cl.tcMode; cj["tcStart"] = cl.tcStart; }
         if (cl.trimIn > 0 || cl.trimOut > 0) cj["trim"] = {cl.trimIn, cl.trimOut};
         if (cl.volume != 1.f || cl.pan != 0.f || cl.mute) { cj["volume"] = cl.volume; cj["pan"] = cl.pan; cj["mute"] = cl.mute; }
+        if (isGeneratorPath(cl.path)) {
+            const GenParams& g = cl.gen;
+            cj["gen"] = {{"type", g.type}, {"speed", g.speed}, {"size", g.size}, {"intensity", g.intensity}, {"complexity", g.complexity},
+                         {"colorA", g.colorA}, {"colorB", g.colorB}, {"beatSync", g.beatSync}, {"beatDiv", g.beatDiv}, {"pulse", g.pulse},
+                         {"transparent", g.transparent}, {"mode", g.mode}, {"traces", g.traces}, {"fill", g.fill}};
+        }
+        if (isTextPath(cl.path)) {
+            const TextParams& t = cl.txt;
+            cj["text"] = {{"text", t.text}, {"font", t.font}, {"size", t.size}, {"bold", t.bold}, {"italic", t.italic}, {"color", t.color}, {"align", t.align}};
+        }
     }
     return cj;
 }
@@ -278,7 +288,7 @@ std::string Project::toJson() const {
     }
     c["activeStack"] = comp.activeStack;
     c["transition"] = comp.transition; c["transitionTime"] = comp.transitionTime;
-    c["audioVolume"] = comp.audioVolume; c["audioMute"] = comp.audioMute;
+    c["audioVolume"] = comp.audioVolume; c["audioMute"] = comp.audioMute; c["bpm"] = comp.bpm;
     c["cues"] = json::array();
     for (auto& q : comp.cues) c["cues"].push_back({{"number", q.number}, {"name", q.name}, {"stack", q.stack}, {"column", q.column}});
     c["stacks"] = json::array();
@@ -345,6 +355,18 @@ static Clip clipFrom(const json& cj) {
         int tm = 0; get(cj, "tcMode", tm); cl.tcMode = (TcMode)std::clamp(tm, 0, 3);
         get(cj, "tcStart", cl.tcStart);
         get(cj, "volume", cl.volume); get(cj, "pan", cl.pan); get(cj, "mute", cl.mute);
+        if (cj.contains("gen") && cj["gen"].is_object()) {
+            const json& g = cj["gen"];
+            get(g, "type", cl.gen.type); get(g, "speed", cl.gen.speed); get(g, "size", cl.gen.size); get(g, "intensity", cl.gen.intensity);
+            get(g, "complexity", cl.gen.complexity); get(g, "colorA", cl.gen.colorA); get(g, "colorB", cl.gen.colorB);
+            get(g, "beatSync", cl.gen.beatSync); get(g, "beatDiv", cl.gen.beatDiv); get(g, "pulse", cl.gen.pulse); get(g, "transparent", cl.gen.transparent);
+            get(g, "mode", cl.gen.mode); get(g, "traces", cl.gen.traces); get(g, "fill", cl.gen.fill);
+        }
+        if (cj.contains("text") && cj["text"].is_object()) {
+            const json& t = cj["text"];
+            get(t, "text", cl.txt.text); get(t, "font", cl.txt.font); get(t, "size", cl.txt.size); get(t, "bold", cl.txt.bold);
+            get(t, "italic", cl.txt.italic); get(t, "color", cl.txt.color); get(t, "align", cl.txt.align);
+        }
         cl.volume = std::clamp(cl.volume, 0.f, 4.f); cl.pan = std::clamp(cl.pan, -1.f, 1.f);
         if (cj.contains("trim") && cj["trim"].size() == 2) { cl.trimIn = std::max(0.0, (double)cj["trim"][0]); cl.trimOut = std::max(0.0, (double)cj["trim"][1]); }
     }
@@ -402,6 +424,7 @@ bool Project::fromJson(const std::string& text, std::string* err) {
         if (p.comp.stacks.empty()) { p.comp.stacks.push_back(Stack{"Stack 1"}); act = 0; }
         get(c, "transition", p.comp.transition); get(c, "transitionTime", p.comp.transitionTime);
         get(c, "audioVolume", p.comp.audioVolume); get(c, "audioMute", p.comp.audioMute);
+        get(c, "bpm", p.comp.bpm); p.comp.bpm = std::clamp(p.comp.bpm, 20.f, 400.f);
         p.comp.transition = std::clamp(p.comp.transition, 0, 1);
         p.comp.transitionTime = std::clamp(p.comp.transitionTime, 0.f, 30.f);
         for (auto& qj : c.value("cues", json::array())) {

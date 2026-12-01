@@ -1,6 +1,7 @@
 #include "render/Compositor.h"
 #include "core/Timecode.h"
 #include "audio/AudioEngine.h"
+#include "core/Generators.h"
 #include "core/Log.h"
 #include "core/Geometry.h"
 #include "core/Effects.h"
@@ -172,8 +173,62 @@ void Compositor::remapColumns(Project& p, const std::function<int(int)>& map) {
     }
 }
 
+// formas das slices (recorte de entrada) para o gerador "Contorno das slices", em 0..1 da região
+std::vector<float> Compositor::slicePolys(const Project& p, const Layer* l) const {
+    std::vector<float> out;
+    Rect R = l && l->useRegion ? l->region : Rect{0, 0, (float)p.comp.width, (float)p.comp.height};
+    if (R.w <= 0 || R.h <= 0) return out;
+    for (auto& s : p.screens) {
+        if (s.device == ScreenDevice::Disabled && p.screens.size() > 1) continue;
+        for (auto& sl : s.slices) {
+            if (!sl.enabled) continue;
+            if (sl.sourceLayer && (!l || sl.sourceLayer != l->id)) continue;   // slice de outra layer dedicada
+            float q[4][2];
+            sl.inputQuad(q);   // TL, TR, BR, BL (píxeis da composição)
+            float f[8];
+            for (int i = 0; i < 4; ++i) { f[i * 2] = (q[i][0] - R.x) / R.w; f[i * 2 + 1] = (q[i][1] - R.y) / R.h; }
+            bool dup = false;
+            for (size_t k = 0; k + 8 <= out.size() && !dup; k += 8) {
+                bool same = true;
+                for (int i = 0; i < 8; ++i) if (std::fabs(out[k + i] - f[i]) > 1e-4f) same = false;
+                dup = same;
+            }
+            if (!dup) out.insert(out.end(), f, f + 8);
+            if (out.size() >= 64 * 8) return out;
+        }
+    }
+    return out;
+}
+
+void Compositor::tapTempo(Project& p) {
+    double now = m_now;
+    if (!m_taps.empty() && now - m_taps.back() > 2.0) m_taps.clear();   // pausa longa → começar de novo
+    m_taps.push_back(now);
+    if (m_taps.size() > 8) m_taps.erase(m_taps.begin());
+    if (m_taps.size() >= 2) {
+        double span = m_taps.back() - m_taps.front();
+        float bpm = (float)(60.0 * (m_taps.size() - 1) / span);
+        p.comp.bpm = std::clamp(std::round(bpm * 10.f) / 10.f, 20.f, 400.f);
+    }
+    // a batida "1" fica no toque
+    m_beatBpm = p.comp.bpm;
+    m_beatOrigin = now;
+    m_beatsAtOrigin = std::ceil(m_beats - 0.5);
+}
+
 void Compositor::update(Project& p, double now) {
     m_now = now;
+    // relógio de batidas (contínuo quando o BPM muda)
+    {
+        float bpm = std::clamp(p.comp.bpm, 20.f, 400.f);
+        if (m_beatBpm <= 0) { m_beatBpm = bpm; m_beatOrigin = now; m_beatsAtOrigin = 0; }
+        if (bpm != m_beatBpm) {
+            m_beatsAtOrigin += (now - m_beatOrigin) * m_beatBpm / 60.0;
+            m_beatOrigin = now;
+            m_beatBpm = bpm;
+        }
+        m_beats = m_beatsAtOrigin + (now - m_beatOrigin) * bpm / 60.0;
+    }
     AudioEngine::get().setMaster(p.comp.audioVolume, p.comp.audioMute);
     // limpar runtimes de layers apagadas
     std::set<uint32_t> ids;
@@ -200,6 +255,15 @@ void Compositor::update(Project& p, double now) {
             if (tcFollows(m_prevClip.tcMode)) { TcStatus ts = Timecode::get().status(); if (ts.valid) m_prev->chase((ts.seconds - m_prevClip.tcStart) * m_prevClip.speed); }
             m_prev->audio()->setMix(0, 0, 0, false);   // o preview não sai no som
             m_prev->update(now);
+            if (m_prev->synthetic()) {
+                int li = p.layerIndex(m_prevLayerId);
+                const Layer* pl = li >= 0 ? &p.comp.layers[li] : nullptr;
+                int gw = pl && pl->useRegion ? std::max(1, (int)pl->region.w) : p.comp.width;
+                int gh = pl && pl->useRegion ? std::max(1, (int)pl->region.h) : p.comp.height;
+                std::vector<float> polys;
+                if (m_prevClip.gen.type == kGenSliceTracer) polys = slicePolys(p, pl);
+                m_prev->renderSynthetic(m_prevClip, gw, gh, m_prev->position(), m_beats, &polys);
+            }
         }
     }
 
@@ -221,6 +285,17 @@ void Compositor::update(Project& p, double now) {
         }
         if (rt.cur) rt.cur->update(now);
         if (rt.prev) rt.prev->update(now);
+        // geradores / texto: desenhar a imagem deste frame
+        {
+            int gw = l.useRegion ? std::max(1, (int)l.region.w) : p.comp.width;
+            int gh = l.useRegion ? std::max(1, (int)l.region.h) : p.comp.height;
+            std::vector<float> polys;
+            bool needPolys = (rt.cur && rt.cur->synthetic() && rt.curClip.gen.type == kGenSliceTracer) ||
+                             (rt.prev && rt.prev->synthetic() && rt.prevClip.gen.type == kGenSliceTracer);
+            if (needPolys) polys = slicePolys(p, &l);
+            if (rt.cur && rt.cur->synthetic()) rt.cur->renderSynthetic(rt.curClip, gw, gh, rt.cur->position(), m_beats, &polys);
+            if (rt.prev && rt.prev->synthetic()) rt.prev->renderSynthetic(rt.prevClip, gw, gh, rt.prev->position(), m_beats, &polys);
+        }
         // som: clip × layer × fade (o master é aplicado no AudioEngine)
         {
             bool anySolo = false;

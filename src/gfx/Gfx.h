@@ -38,6 +38,7 @@ enum class PSKind : int {
     WarpTest,    // test pattern com perspetiva
     Video,       // vídeo (qualquer formato) + efeitos de clip e layer
     Fx,          // efeitos da composição (passo final)
+    Gen,         // geradores VJ (core/Generators.h)
     Count
 };
 
@@ -70,6 +71,9 @@ struct QuadParams {
     float fxB[16] = {0, 0, 1, 0, 1, 1, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0};
     float vid[4] = {1, 1, 1, 1};      // UV máximo, tamanho da textura
     float kind = 0;                   // PS Video: 0 RGBA, 1 YUV, 2 YCoCg, 3 YCoCg+alfa
+    // PS Gen (contorno das slices): até 64 quadriláteros, 8 floats cada (TL,TR,BR,BL em 0..1)
+    const float* polys = nullptr;
+    int polyCount = 0;
 };
 
 class Gfx {
@@ -113,6 +117,7 @@ private:
     ComPtr<ID3D11VertexShader>  m_vs;
     ComPtr<ID3D11PixelShader>   m_ps[(int)PSKind::Count];
     ComPtr<ID3D11Buffer>        m_cb;
+    ComPtr<ID3D11Buffer>        m_cbPoly;
     ComPtr<ID3D11SamplerState>  m_sampLinear, m_sampPoint;
     ComPtr<ID3D11BlendState>    m_blend[(int)Blend::Count];
     ComPtr<ID3D11RasterizerState> m_rsNormal, m_rsScissor;

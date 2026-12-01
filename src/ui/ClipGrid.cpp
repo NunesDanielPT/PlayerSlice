@@ -11,11 +11,13 @@
 #include "app/App.h"
 #include "video/Thumbnail.h"
 #include "core/Log.h"
+#include "core/Generators.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace ps {
 
@@ -36,6 +38,73 @@ static void assignClip(App& app, int li, int col, const std::string& path) {
     n.name = fileStem(path);
     p.comp.layers[li].clips[col] = n;
     ThumbnailCache::get().request(path);
+}
+
+// novo clip gerado pelo software (gerador VJ ou texto)
+static void assignSynthetic(App& app, int li, int col, int genType, bool text) {
+    Project& p = app.project;
+    if (li < 0 || li >= (int)p.comp.layers.size()) return;
+    p.ensureColumns(col + 1);
+    Clip n;
+    n.id = p.newId();
+    if (text) {
+        n.path = "text://" + std::to_string(n.id);
+        n.name = T("Texto");
+    } else {
+        genType = std::clamp(genType, 0, kGeneratorCount - 1);
+        n.path = "gen://" + std::to_string(n.id);
+        n.name = T(kGenerators[genType].name);
+        n.gen.type = genType;
+        n.gen.colorA = kGenerators[genType].colorA;
+        n.gen.colorB = kGenerators[genType].colorB;
+    }
+    p.comp.layers[li].clips[col] = n;
+    app.ui.selLayer = li; app.ui.selColumn = col;
+    app.markDirty();
+}
+
+// submenu "Gerador VJ" / "Texto" (usado no menu da célula)
+static void syntheticMenu(App& app, int li, int ci, bool enabled) {
+    if (ImGui::BeginMenu(T("Novo gerador VJ (BPM)"), enabled)) {
+        const char* lastGroup = "";
+        for (int g = 0; g < kGeneratorCount; ++g) {
+            if (strcmp(lastGroup, kGenerators[g].group) != 0) {
+                if (g) ImGui::Separator();
+                ImGui::TextDisabled("%s", T(kGenerators[g].group));
+                lastGroup = kGenerators[g].group;
+            }
+            if (ImGui::MenuItem(T(kGenerators[g].name))) { app.checkpoint(); assignSynthetic(app, li, ci, g, false); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T(kGenerators[g].hint));
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem(T("Novo texto"), nullptr, false, enabled)) { app.checkpoint(); assignSynthetic(app, li, ci, 0, true); }
+}
+
+static ImU32 abgrU32(uint32_t c, int a = 255) { return IM_COL32(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, a); }
+
+// miniatura desenhada para geradores e textos
+static void drawSyntheticThumb(ImDrawList* dl, const Clip& c, ImVec2 p0, ImVec2 p1) {
+    ImVec2 a(p0.x + 2, p0.y + 2), b(p1.x - 2, p1.y - 21);
+    if (isTextPath(c.path)) {
+        dl->AddRectFilled(a, b, IM_COL32(12, 12, 14, 255), 2);
+        std::string s = c.txt.text;
+        for (auto& ch : s) if (ch == '\n' || ch == '\r') ch = ' ';
+        dl->PushClipRect(a, b, true);
+        ImVec2 ts = ImGui::CalcTextSize(s.c_str());
+        dl->AddText(ImVec2(std::max(a.x + 3, (a.x + b.x - ts.x) * 0.5f), (a.y + b.y - ts.y) * 0.5f), abgrU32(c.txt.color), s.c_str());
+        dl->PopClipRect();
+        dl->AddText(ImVec2(a.x + 3, a.y + 2), IM_COL32(160, 160, 170, 200), "T");
+    } else {
+        ImU32 ca = abgrU32(c.gen.colorA), cb = abgrU32(c.gen.colorB);
+        dl->AddRectFilledMultiColor(a, b, ca, cb, cb, ca);
+        dl->AddRectFilled(a, b, IM_COL32(0, 0, 0, 90));
+        // pequeno indicador de batida
+        float t = (float)ImGui::GetTime();
+        float pulse = c.gen.beatSync ? std::exp(-std::fmod(t * 2.f, 1.f) * 5.f) : 0.5f;
+        dl->AddCircleFilled(ImVec2(b.x - 8, a.y + 8), 4, IM_COL32(255, 255, 255, (int)(60 + 180 * pulse)));
+        dl->AddText(ImVec2(a.x + 4, a.y + 2), IM_COL32(255, 255, 255, 220), "VJ");
+    }
 }
 
 struct CellPayload { int layer, col; };
@@ -480,7 +549,14 @@ static void clipCell(App& app, int li, int ci, float cellW, float cellH) {
 
     dl->AddRectFilled(p0, p1, c.empty() ? IM_COL32(30, 31, 35, 255) : IM_COL32(18, 18, 20, 255), 3);
     if (l.color) dl->AddRectFilled(p0, ImVec2(p1.x, p0.y + 3), tintU32(l.color, 220), 3);
-    if (!c.empty()) {
+    if (!c.empty() && isSyntheticPath(c.path)) {
+        drawSyntheticThumb(dl, c, p0, p1);
+        dl->AddRectFilled(ImVec2(p0.x, p1.y - 20), p1, IM_COL32(0, 0, 0, 170), 3);
+        dl->PushClipRect(ImVec2(p0.x + 2, p1.y - 20), ImVec2(p1.x - 2, p1.y), true);
+        std::string nm = c.effects.empty() ? c.name : "fx · " + c.name;
+        dl->AddText(ImVec2(p0.x + 5, p1.y - 18), IM_COL32(230, 230, 230, 255), nm.c_str());
+        dl->PopClipRect();
+    } else if (!c.empty()) {
         auto th = ThumbnailCache::get().request(c.path);
         if (th->srv) {
             float aw = cellW - 4, ah = cellH - 22;
@@ -598,6 +674,8 @@ static void clipCell(App& app, int li, int ci, float cellW, float cellH) {
             auto files = app.pickVideoFiles();
             if (!files.empty()) { app.checkpoint(); for (size_t i = 0; i < files.size(); ++i) assignClip(app, li, ci + (int)i, files[i]); }
         }
+        syntheticMenu(app, li, ci, !l.locked);
+        ImGui::Separator();
         if (ImGui::MenuItem(T("Copiar"), "Ctrl+C", false, !c.empty() || !app.ui.selCells.empty())) copySelection(app, false);
         if (ImGui::MenuItem(T("Cortar"), "Ctrl+X", false, (!c.empty() || !app.ui.selCells.empty()) && !l.locked)) copySelection(app, true);
         if (ImGui::MenuItem(T("Colar"), "Ctrl+V", false, !app.ui.clipboard.empty() && !l.locked)) pasteClipboard(app);

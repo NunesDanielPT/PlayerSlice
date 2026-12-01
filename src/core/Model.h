@@ -33,6 +33,40 @@ enum class TcMode : int { Off = 0, Follow = 1, TriggerFollow = 2, TriggerOnly = 
 inline bool tcFollows(TcMode m) { return m == TcMode::Follow || m == TcMode::TriggerFollow; }
 inline bool tcTriggers(TcMode m) { return m == TcMode::TriggerFollow || m == TcMode::TriggerOnly; }
 
+// Gerador VJ (imagem criada pelo PLAYERSLICE, sincronizada com o BPM)
+struct GenParams {
+    int      type = 0;              // ver kGenerators (Generators.h)
+    float    speed = 1.0f;
+    float    size = 0.5f;
+    float    intensity = 0.5f;
+    float    complexity = 0.5f;
+    uint32_t colorA = 0xFFFFDC28;   // 0xAABBGGRR (ciano)
+    uint32_t colorB = 0xFFC828FF;   // magenta
+    bool     beatSync = true;
+    float    beatDiv = 1.0f;        // batidas por ciclo (0.25 … 8)
+    float    pulse = 0.7f;          // quanto pulsa com a batida (0..1)
+    bool     transparent = false;   // fundo transparente (para pôr por cima de vídeo)
+    // só "Contorno das slices"
+    int      mode = 0;              // 0 contorno + luzes a correr, 1 radar, 2 sequência por slice, 3 strobe por grupos
+    int      traces = 1;            // luzes a correr por slice (1..4)
+    float    fill = 0.0f;           // preenchimento das slices (0..1)
+};
+
+// Texto como clip (input de texto)
+struct TextParams {
+    std::string text = "TEXTO";
+    std::string font = "Segoe UI";
+    float    size = 160.0f;         // altura da letra em píxeis da composição
+    bool     bold = true;
+    bool     italic = false;
+    uint32_t color = 0xFFFFFFFF;
+    int      align = 1;             // 0 esquerda, 1 centro, 2 direita
+};
+
+inline bool isGeneratorPath(const std::string& p) { return p.rfind("gen://", 0) == 0; }
+inline bool isTextPath(const std::string& p) { return p.rfind("text://", 0) == 0; }
+inline bool isSyntheticPath(const std::string& p) { return isGeneratorPath(p) || isTextPath(p); }
+
 struct Clip {
     uint32_t    id = 0;
     std::string path;          // UTF-8
@@ -52,6 +86,8 @@ struct Clip {
     double      tcStart = 0;       // segundos de timecode em que o clip começa
     double      trimIn = 0;        // segundos do ficheiro (Trim In)
     double      trimOut = 0;       // 0 = até ao fim
+    GenParams   gen;               // só para clips "gen://"
+    TextParams  txt;               // só para clips "text://"
     // som
     float       volume = 1.0f;     // ganho linear (1 = 0 dB, 2 = +6 dB)
     float       pan = 0.0f;        // -1 esquerda .. 1 direita
@@ -119,6 +155,7 @@ struct Composition {
     std::vector<Stack> stacks{Stack{"Stack 1"}};
     int activeStack = 0;
     // transição entre clips (crossfader da composição); a layer pode ter o seu próprio fade
+    float bpm = 120.0f;             // tempo (geradores VJ, efeitos com batida)
     float audioVolume = 1.0f;       // master de som
     bool  audioMute = false;
     int   transition = 0;           // 0 corte, 1 dissolve

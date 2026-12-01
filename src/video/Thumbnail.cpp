@@ -1,5 +1,6 @@
 #include "video/Thumbnail.h"
 #include "core/ThreadPool.h"
+#include "core/Model.h"
 #include "core/Log.h"
 
 extern "C" {
@@ -95,6 +96,13 @@ std::shared_ptr<ThumbnailCache::Entry> ThumbnailCache::request(const std::string
     if (it != m_map.end()) return it->second;
     auto e = std::make_shared<Entry>();
     m_map[path] = e;
+    if (isSyntheticPath(path)) {
+        // gerador / texto: sem ficheiro (a célula desenha a sua própria miniatura)
+        e->info.codec = isTextPath(path) ? "Texto" : "Gerador";
+        e->uploaded = true;
+        e->state = Entry::State::Ready;
+        return e;
+    }
     ThreadPool::get().submit([path, e] {
         auto tmp = std::make_shared<Entry>();
         try { generate(path, *tmp); } catch (...) {}

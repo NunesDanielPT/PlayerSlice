@@ -267,6 +267,8 @@ void App::runAction(int a) {
     case Action::NewStack:      newStack(false); break;
     case Action::CueGo:         cueGo(); break;
     case Action::CueBack:       cueBack(); break;
+    case Action::TapTempo:      comp.tapTempo(project); break;
+    case Action::ResyncBeat:    comp.resyncBeat(); break;
     default:
         if (a >= (int)Action::Column1 && a <= (int)Action::Column9) comp.triggerColumn(project, a - (int)Action::Column1);
         break;
@@ -582,6 +584,16 @@ void App::handleOsc() {
             else if (a[1] == "master") p.comp.master = std::clamp(v, 0.f, 1.f);
             else if (a[1] == "audio" && a.size() >= 3 && a[2] == "volume") p.comp.audioVolume = std::clamp(v, 0.f, 2.f);
             else if (a[1] == "decks" && a.size() >= 4 && a[3] == "select") { if (press) selectStack(num(2) - 1); }
+            else if (a[1] == "tempocontroller" && a.size() >= 3) {
+                // como no Resolume: tempotap, resync, tempo (0..1 = 20..500 BPM, ou o valor em BPM)
+                if (a[2] == "tempotap") { if (press) comp.tapTempo(p); }
+                else if (a[2] == "resync") { if (press) comp.resyncBeat(); }
+                else if (a[2] == "tempo" && !m.args.empty()) {
+                    float b = m.args[0].asFloat();
+                    if (b <= 1.f) b = 20.f + b * 480.f;
+                    p.comp.bpm = std::clamp(b, 20.f, 400.f);
+                }
+            }
             else if (a[1] == "selectnextdeck") { if (press) selectStack(p.comp.activeStack + 1); }
             else if (a[1] == "selectprevdeck") { if (press) selectStack(p.comp.activeStack - 1); }
             else if (a[1] == "columns" && a.size() >= 4) {
@@ -642,6 +654,9 @@ void App::handleOsc() {
             } else if (a[1] == "testpattern" && press) {
                 runAction((int)Action::TestPattern);
             } else if (a[1] == "stopall" && press) comp.stopAll(p);
+            else if (a[1] == "tap" && press) comp.tapTempo(p);
+            else if (a[1] == "resync" && press) comp.resyncBeat();
+            else if (a[1] == "bpm" && !m.args.empty()) p.comp.bpm = std::clamp(m.args[0].asFloat(), 20.f, 400.f);
             else if (a[1] == "cue" && a.size() >= 3) {
                 // /playerslice/cue/go | back | fire <número> | /playerslice/cue/<número>
                 if (a[2] == "go") { if (press) cueGo(); }

@@ -3,7 +3,7 @@
 import glob, os, re, subprocess, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = open(os.path.join(root, 'src', 'gfx', 'Gfx.cpp'), encoding='utf-8').read()
-hlsl = re.search(r'R"HLSL\((.*?)\)HLSL"', src, re.S).group(1)
+hlsl = ''.join(re.findall(r'R"HLSL\((.*?)\)HLSL"', src, re.S))   # várias partes (limite de tamanho do MSVC)
 names = re.search(r'const char\* names\[\] = \{(.*?)\};', src, re.S).group(1)
 entries = [('VS', 'vs_5_0')] + [(n, 'ps_5_0') for n in re.findall(r'"(\w+)"', names)]
 path = os.path.join(root, 'build', 'shaders_check.hlsl')

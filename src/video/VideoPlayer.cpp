@@ -3,6 +3,7 @@
 #include "core/ThreadPool.h"
 #include "core/Settings.h"
 #include "audio/AudioEngine.h"
+#include "gfx/TextRender.h"
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -132,6 +133,14 @@ VideoPlayer::VideoPlayer(const std::string& pathUtf8, LoopMode loop, float speed
     m_out = trimOut > 0 ? std::max(trimOut, m_in.load() + 0.04) : 0.0;
     m_maxQueue = (size_t)std::clamp(settings().decodeBuffer, 3, 16);
     m_audio = AudioEngine::get().createSource();
+    if (isSyntheticPath(m_path)) {
+        // gerador / texto: sem ficheiro nem descodificador
+        m_synthetic = true;
+        m_state = State::Playing;
+        std::lock_guard<std::mutex> lk(m_mtx);
+        m_info.codec = isTextPath(m_path) ? "Texto" : "Gerador";
+        return;
+    }
     m_thread = std::thread([this] { threadMain(); });
 }
 
@@ -183,6 +192,64 @@ void VideoPlayer::restart() {
 void VideoPlayer::chase(double t) {
     m_chase = true;
     m_chaseT = t;
+}
+
+void VideoPlayer::renderSynthetic(const Clip& c, int w, int h, double timeSec, double beats, const std::vector<float>* polys) {
+    if (!m_synthetic || w <= 0 || h <= 0) return;
+    Gfx& G = gfx();
+    if (isTextPath(m_path)) {
+        const TextParams& t = c.txt;
+        char sz[96];
+        snprintf(sz, sizeof(sz), "|%d|%d|%.2f|%d|%d|%08x|%d", w, h, t.size, t.bold, t.italic, t.color, t.align);
+        std::string key = t.text + "|" + t.font + sz;
+        if (key != m_textKey || !m_tex.valid()) {
+            std::vector<uint8_t> px;
+            if (renderTextRGBA(t, w, h, px)) {
+                D3D11_TEXTURE2D_DESC td{};
+                td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
+                td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; td.SampleDesc.Count = 1;
+                td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                D3D11_SUBRESOURCE_DATA sd{px.data(), (UINT)w * 4, 0};
+                VideoTexture nt;
+                if (SUCCEEDED(G.dev()->CreateTexture2D(&td, &sd, &nt.tex[0])) &&
+                    SUCCEEDED(G.dev()->CreateShaderResourceView(nt.tex[0].Get(), nullptr, &nt.srv[0]))) {
+                    nt.fmt = td.Format; nt.w = w; nt.h = h;
+                    m_tex = nt;
+                }
+            }
+            m_textKey = key;
+        }
+    } else {
+        if (!m_genRT.valid() || m_genRT.w != w || m_genRT.h != h) {
+            if (!G.createRT(m_genRT, w, h)) return;
+            m_tex = {};
+            m_tex.tex[0] = m_genRT.tex; m_tex.srv[0] = m_genRT.srv;
+            m_tex.fmt = DXGI_FORMAT_R8G8B8A8_UNORM; m_tex.w = w; m_tex.h = h;
+        }
+        const GenParams& g = c.gen;
+        QuadParams q;
+        const float pos[4][2] = {{-1, 1}, {1, 1}, {-1, -1}, {1, -1}};
+        memcpy(q.pos, pos, sizeof(pos));
+        q.ps = PSKind::Gen;
+        q.blend = Blend::Opaque;
+        q.fxA[0] = (float)g.type; q.fxA[1] = g.speed; q.fxA[2] = g.size; q.fxA[3] = g.intensity;
+        q.fxA[4] = g.complexity; q.fxA[5] = std::clamp(g.beatDiv, 0.0625f, 16.f); q.fxA[6] = g.beatSync ? 1.f : 0.f; q.fxA[7] = g.pulse;
+        q.fxA[8] = g.transparent ? 1.f : 0.f;
+        q.fxA[9] = (float)g.mode; q.fxA[10] = (float)std::clamp(g.traces, 1, 4); q.fxA[11] = g.fill;
+        if (polys && !polys->empty()) { q.polys = polys->data(); q.polyCount = (int)(polys->size() / 8); }
+        q.color[0] = (g.colorA & 0xFF) / 255.f; q.color[1] = ((g.colorA >> 8) & 0xFF) / 255.f; q.color[2] = ((g.colorA >> 16) & 0xFF) / 255.f; q.color[3] = 1;
+        q.adjust[0] = (g.colorB & 0xFF) / 255.f; q.adjust[1] = ((g.colorB >> 8) & 0xFF) / 255.f; q.adjust[2] = ((g.colorB >> 16) & 0xFF) / 255.f;
+        q.vid[0] = (float)std::fmod(timeSec, 100000.0); q.vid[1] = (float)std::fmod(beats, 65536.0); q.vid[2] = (float)w; q.vid[3] = (float)h;
+        G.setTarget(m_genRT.rtv.Get(), w, h);
+        G.clear(m_genRT.rtv.Get(), 0, 0, 0, 0);
+        G.drawQuad(q);
+    }
+    if (!m_tex.valid()) return;
+    m_psKind = PSKind::RGBA;
+    m_uvMax[0] = m_uvMax[1] = 1;
+    m_hasFrame = true;
+    std::lock_guard<std::mutex> lk(m_mtx);
+    m_info.width = m_tex.w; m_info.height = m_tex.h;
 }
 
 void VideoPlayer::setSpeed(float s) {
@@ -697,6 +764,12 @@ bool VideoPlayer::openAndRun() {
 // ---------------------------------------------------------------------------
 void VideoPlayer::update(double now) {
     if (m_state.load() == State::Error) return;
+    if (m_synthetic) {
+        if (!m_started) { m_clockBase = now; m_started = true; }
+        if (!m_paused) m_playhead = (now - m_clockBase) * m_speed.load();
+        else m_clockBase = now - m_playhead.load() / std::max(0.01f, m_speed.load());
+        return;
+    }
 
     std::unique_ptr<Frame> show;
     std::vector<std::unique_ptr<Frame>> dropped;

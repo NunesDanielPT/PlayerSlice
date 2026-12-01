@@ -188,6 +188,8 @@ void sectionOsc(App& app) {
         {"/playerslice/screens/N/output  (0/1)", T("Ligar/desligar o ecrã N")},
         {"/playerslice/preview/take | clear", T("Enviar preview para programa / limpar")},
         {"/playerslice/testpattern", T("Test pattern do ecrã selecionado")},
+        {"/composition/tempocontroller/tempotap | resync", T("TAP do BPM / ressincronizar a batida")},
+        {"/playerslice/bpm  (ex.: 128)", T("Definir o BPM")},
         {T("Saída:"), "/composition/layers/L/clips/C/connected 0/1 · /playerslice/outputs/live 0/1"},
     };
     if (ImGui::BeginTable("oscaddr", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
@@ -256,6 +258,10 @@ void sectionHowTo() {
         {"17. Clip Time na rede", "No painel Clip Time → Opções liga o link: qualquer pessoa na mesma rede abre o endereço no telemóvel ou tablet e vê o tempo que falta de cada clip."},
         {"19. Presets de saída", "Na Saída avançada, o botão do topo grava e carrega presets de ecrãs e slices. Importar do Resolume / MapSim lê o .xml do Advanced Output; Exportar para o Resolume cria um .xml que o Resolume abre."},
         {"20. NDI e saída virtual", "No dispositivo de um ecrã escolhe NDI para o enviar pela rede (instala o NDI Tools) ou Saída virtual para um ecrã que só vês nos monitores."},
+        {"21. Geradores VJ e BPM", "Botão direito numa célula vazia → Novo gerador VJ. No painel Clip escolhes o tipo, as cores, a velocidade e quantas batidas por impulso. O BPM está na barra de cima: carrega em TAP ao ritmo da música e no 1 para acertar o início do compasso. Ativa Fundo transparente para pôr o gerador numa layer por cima de vídeo."},
+        {"22. Contorno das slices", "O gerador Contorno das slices desenha néon à volta de cada slice da Saída avançada (recorte de entrada): luzes a correr, radar, sequência ou strobe por grupos. Põe-no numa layer por cima para realçar as formas dos ledwalls."},
+        {"23. Texto", "Botão direito numa célula → Novo texto. Escreve o texto no painel Clip, escolhe a letra e a cor. O texto ocupa a região da layer e tem fundo transparente: põe-no numa layer por cima dos vídeos (ex.: letras de cânticos, nomes de oradores)."},
+        {"24. Mapping em caixas", "Para projetar numa caixa: na Saída avançada cria uma slice por face visível e em Editar pontos arrasta os 4 cantos de cada slice para os cantos da face. Depois põe um gerador do grupo Mapping (ou um vídeo em loop) na layer: cada face mostra o padrão com a perspetiva certa. Começa pela Grelha néon para alinhar."},
         {"18. Layout", "Menu Layout: mostra ou esconde painéis, abre monitores extra de Programa e Preview, grava e carrega layouts. Os painéis podem ir para outros monitores (nunca para os que estão a ser usados como saída)."},
     };
     for (auto& st : steps) {
@@ -292,6 +298,13 @@ void sectionWhatsNew() {
             "Test pattern animado (barra, ponteiro e contador de frames) para ver se a saída está fluida.",
             "Input Selection mostra no fundo a layer escolhida como fonte da slice.",
             "Arrastar layers pelo nome, com animação: fantasma, origem esbatida e linha onde vai cair (também em colunas e clips).",
+        }},
+        {"0.10.0", {
+            "Geradores VJ com BPM (como um plugin): Túnel, Caleidoscópio, Strobe, Barras, Plasma, Estrelas, Grelha retro, Ondas, Laser, Xadrez, Espiral e efeitos calmos para igrejas e ambiente (Raios de luz, Gradiente, Bokeh, Nuvens, Partículas, Cor lisa). Botão direito numa célula → Novo gerador VJ.",
+            "Padrões para mapping (como o WallSpell): Ondas op-art, Grelha néon, Riscas diagonais, Mosaico vitral, Manchas de luz, Hexágonos, Labirinto e Pontos meio-tom — loops perfeitos para projetar em caixas, cubos e paredes com as slices (Editar pontos).",
+            "Contorno das slices (como o SliceTracer): contornos néon à volta de cada slice da Saída avançada, com luzes a correr, radar, sequência por slice ou strobe por grupos.",
+            "BPM na barra de cima: valor, TAP (carregar ao ritmo), 1 = ressincronizar e luzes da batida. Atalhos configuráveis e OSC (/composition/tempocontroller/tempotap, /playerslice/bpm).",
+            "Texto como fonte: botão direito numa célula → Novo texto. Escolhe a letra do Windows, tamanho, negrito/itálico, cor e alinhamento; fundo transparente para pôr por cima de vídeo.",
         }},
         {"0.9.6", {
             "Propriedades da slice mais claras: secções ENTRADA (parte da imagem a usar) e SAÍDA (onde aparece no ecrã), Posição e Resolução com os valores em px (ex.: 1920 px × 1080 px).",

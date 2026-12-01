@@ -60,6 +60,10 @@ public:
     double trimIn() const { return m_in.load(); }
     double trimLength() const;            // duração entre Trim In e Trim Out
     bool chasing() const { return m_chase; }
+    // clips gerados pelo PLAYERSLICE (geradores VJ "gen://" e texto "text://"): sem ficheiro.
+    // renderSynthetic() desenha/atualiza a imagem; chamar em cada frame antes de desenhar o clip.
+    bool synthetic() const { return m_synthetic; }
+    void renderSynthetic(const struct Clip& c, int w, int h, double timeSec, double beats, const std::vector<float>* polys = nullptr);
     // som do clip (sempre existe; fica em silêncio se o ficheiro não tiver áudio)
     const std::shared_ptr<class AudioSource>& audio() const { return m_audio; }
     void setSpeed(float s);
@@ -147,6 +151,9 @@ private:
     bool   m_hasFrame = false;
     double m_shownT = -1;
     VideoTexture m_tex;
+    bool   m_synthetic = false;
+    RenderTarget m_genRT;        // gerador: desenhado aqui
+    std::string m_textKey;       // texto: parâmetros da imagem atual (só refaz quando mudam)
     PSKind m_psKind = PSKind::RGBA;
     YuvMatrix m_yuv{};
     float m_uvMax[2] = {1, 1};

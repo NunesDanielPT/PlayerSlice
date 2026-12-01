@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cstring>
 #include "gfx/Gfx.h"
 #include "core/Log.h"
 #include <d3dcompiler.h>
@@ -245,6 +247,301 @@ float4 PS_Fx(VSOut i) : SV_Target {
 float4 PS_Solid(VSOut i) : SV_Target {
     return finish(gColor.rgb, gColor.a);
 }
+)HLSL"
+R"HLSL(
+// ---------------------------------------------------------------------------
+// Geradores VJ (ordem = kGenerators em core/Generators.h)
+// gFxA[0] = tipo, velocidade, tamanho, intensidade
+// gFxA[1] = complexidade, batidas por ciclo, sincronizar com BPM, pulsar
+// gFxA[2].x = fundo transparente
+// gColor = cor A, gAdjust.rgb = cor B, gVid = tempo (s), batidas, largura, altura
+// ---------------------------------------------------------------------------
+float gh21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+float gnoise(float2 p) {
+    float2 i = floor(p), f = frac(p);
+    f = f * f * (3 - 2 * f);
+    return lerp(lerp(gh21(i), gh21(i + float2(1, 0)), f.x), lerp(gh21(i + float2(0, 1)), gh21(i + float2(1, 1)), f.x), f.y);
+}
+float gfbm(float2 p) { float v = 0, a = 0.5; [unroll] for (int k = 0; k < 5; ++k) { v += a * gnoise(p); p *= 2.03; a *= 0.5; } return v; }
+float gmod(float x, float m) { return x - m * floor(x / m); }
+cbuffer CBPoly : register(b1) {
+    float4 gPolyInfo;          // x = nº de quadriláteros
+    float4 gPoly[128];         // 2 float4 por quad: (TL, TR), (BR, BL) em 0..1
+};
+float gSegDist(float2 p, float2 a, float2 b, out float h) {
+    float2 pa = p - a, ba = b - a;
+    h = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6));
+    return length(pa - ba * h);
+}
+
+float4 PS_Gen(VSOut i) : SV_Target {
+    const float4 A = gFxA[0], B = gFxA[1];
+    const int type = (int)(A.x + 0.5);
+    const float speed = A.y, size = saturate(A.z), inten = saturate(A.w), cplx = saturate(B.x);
+    const float div = max(B.y, 0.0625), pulseAmt = saturate(B.w);
+    const bool sync = B.z > 0.5;
+    const float t = gVid.x * speed;
+    const float beats = sync ? gVid.y / div : gVid.x * speed * 2.0 / div;
+    const float bp = frac(beats), bn = floor(beats);
+    const float pulse = exp(-bp * 5.0);
+    const float bright = lerp(1.0, 0.35 + 1.1 * pulse, pulseAmt);
+    const float2 res = max(gVid.zw, 1);
+    const float aspect = res.x / res.y;
+    const float2 uv = i.q;
+    const float2 p = (uv - 0.5) * float2(aspect, 1);
+    const float3 ca = gColor.rgb, cb = gAdjust.rgb;
+    const float r = length(p) + 1e-4, ang = atan2(p.y, p.x);
+    float3 col = 0;
+
+    if (type == 0) {            // túnel
+        float z = (0.25 + size) / r + t * 0.6 + bn * 0.25 * (sync ? 1 : 0);
+        float ring = frac(z * (1 + cplx * 3));
+        float band = smoothstep(0.0, 0.06, ring) * smoothstep(0.55, 0.45, ring);
+        float seg = step(0.5, frac(ang / 6.28318 * (2 + floor(cplx * 10)) + t * 0.05));
+        col = lerp(ca, cb, seg) * band * saturate(r * 3) * bright;
+    } else if (type == 1) {     // caleidoscópio
+        float n = 3 + floor(cplx * 9), seg = 6.28318 / n;
+        float a = abs(gmod(ang + t * 0.1, seg) - seg * 0.5);
+        float2 q = float2(cos(a), sin(a)) * r * (3 + size * 6) + float2(t * 0.3, -t * 0.2);
+        float v = sin(q.x * 2 + sin(q.y * 3 + t)) * sin(q.y * 2 + cos(q.x * 2 - t));
+        col = lerp(ca, cb, 0.5 + 0.5 * v) * smoothstep(0.0, 0.5, abs(v) + 0.15) * bright;
+    } else if (type == 2) {     // strobe
+        bool on = bp < (0.04 + size * 0.5);
+        float alt = cplx > 0.5 ? gmod(bn, 2) : 0;
+        col = on ? lerp(ca, cb, alt) : 0;
+    } else if (type == 3) {     // barras
+        float nb = 2 + floor(cplx * 30), x = uv.x * nb, id = floor(x), f = frac(x);
+        float d = gmod(bn - id, nb);
+        float v = exp(-d * (2.5 - size * 2.2)) * (0.35 + 0.65 * pulse);
+        float bar = smoothstep(0, 0.06, f) * smoothstep(1, 0.94, f);
+        col = lerp(ca, cb, id / max(nb - 1, 1)) * v * bar;
+    } else if (type == 4) {     // plasma
+        float s = 3 + size * 8;
+        float v = sin(p.x * s + t) + sin(p.y * s * 1.3 - t * 1.2) + sin((p.x + p.y) * (2 + cplx * 6) + t * 0.7) + sin(r * (4 + cplx * 10) - t * 1.5);
+        col = lerp(ca, cb, 0.5 + 0.5 * sin(v * 0.785 * (1 + cplx))) * bright;
+    } else if (type == 5) {     // estrelas
+        [unroll] for (int L = 0; L < 4; ++L) {
+            float depth = frac(L * 0.25 + t * 0.08);
+            float sc = lerp(24, 1.5, depth) * (1 + size);
+            float2 g = p * sc + L * 7.31;
+            float2 id = floor(g);
+            float2 f = frac(g) - 0.5 - (float2(gh21(id + 3.1), gh21(id + 7.7)) - 0.5) * 0.7;
+            float h = gh21(id + L * 17.0);
+            float s = smoothstep(0.05 + 0.08 * depth, 0, length(f)) * step(0.75 - cplx * 0.6, h) * smoothstep(0, 0.3, depth) * smoothstep(1, 0.8, depth);
+            col += lerp(ca, cb, h) * s * 1.5;
+        }
+        col *= bright;
+    } else if (type == 6) {     // grelha retro
+        float hz = 0.55;
+        if (uv.y > hz) {
+            float dy = uv.y - hz + 0.01;
+            float2 gp = float2(p.x / dy * (0.6 + cplx), 1.0 / dy + t * 2.0);
+            float2 gl = abs(frac(gp) - 0.5);
+            float line_ = smoothstep(0.06 + size * 0.06, 0.0, min(gl.x, gl.y) * (1 + (1 - dy) * 0.5));
+            col = ca * line_ * saturate(dy * 3) * bright + cb * 0.08 * (1 - dy);
+        } else {
+            float2 sc2 = float2(p.x, uv.y - (hz - 0.2));
+            float sr = 0.18 + size * 0.15;
+            float sun = smoothstep(sr + 0.005, sr, length(sc2));
+            float stripes = step(0.35, frac((uv.y - hz) * 40 + t * 0.5)) * (uv.y > hz - 0.15 ? 1 : 0);
+            sun *= 1 - stripes * 0.9;
+            col = cb * sun * (0.8 + 0.4 * pulse * pulseAmt) + lerp(cb * 0.15, ca * 0.05, uv.y / hz) * 0.6;
+        }
+    } else if (type == 7) {     // ondas da batida
+        [unroll] for (int k = 0; k < 4; ++k) {
+            float age = bp + k;
+            float rad = age * (0.25 + size * 0.6);
+            float w = 60 - cplx * 50;
+            float ring = exp(-abs(r - rad) * w) * exp(-age * 0.9);
+            col += lerp(ca, cb, gmod(bn - k, 2)) * ring * 1.6;
+        }
+    } else if (type == 8) {     // laser
+        float2 q = uv - float2(0.5, 1.05);
+        float a = atan2(q.x, -q.y);
+        int n = 3 + (int)floor(cplx * 13);
+        float spread = 0.4 + size * 0.8;
+        float sweep = sin(t * 0.9) * 0.5;
+        [unroll] for (int k = 0; k < 16; ++k) {
+            if (k < n) {
+                float ak = lerp(-spread, spread, k / max((float)(n - 1), 1.0)) * (0.6 + 0.4 * sin(t * 0.7)) + sweep;
+                float beam = exp(-abs(a - ak) * 260) * (0.6 + 0.4 * pulse);
+                col += lerp(ca, cb, gmod(k + bn, 2)) * beam * 2;
+            }
+        }
+        col *= saturate(1.2 - length(q) * 0.6);
+    } else if (type == 9) {     // xadrez
+        float2 g = p * (2 + cplx * 14) * (1 + 0.08 * pulse * pulseAmt);
+        float chk = gmod(floor(g.x) + floor(g.y) + bn, 2);
+        col = lerp(ca, cb, chk) * bright;
+    } else if (type == 10) {    // espiral
+        float v = sin(ang * (2 + floor(cplx * 8)) + log(r) * (4 + size * 10) - t * 3);
+        col = lerp(ca, cb, smoothstep(-0.25, 0.25, v)) * saturate(r * 3) * bright;
+    } else if (type == 11) {    // raios de luz
+        float2 q = uv - float2(0.5, -0.25);
+        float a = atan2(q.x, q.y);
+        float rays = pow(saturate(0.5 + 0.5 * sin(a * (6 + cplx * 20) + t * 0.4) * 0.7 + 0.3 * sin(a * 13 - t * 0.25)), 3 - size * 2);
+        float fall = pow(saturate(1 - length(q) * 0.55), 1.5);
+        col = lerp(cb * 0.2, ca, rays * fall) * lerp(1, 0.75 + 0.4 * pulse, pulseAmt);
+    } else if (type == 12) {    // gradiente suave
+        float v = 0.5 + 0.5 * sin(uv.x * 3.14159 * (1 + size * 2) + t * 0.3 + sin(uv.y * 2.5 + t * 0.2) * (1 + cplx * 2));
+        col = lerp(ca, cb, v) * lerp(1, 0.75 + 0.35 * pulse, pulseAmt);
+    } else if (type == 13) {    // bokeh
+        col = lerp(cb * 0.25, ca * 0.08, uv.y);
+        [unroll] for (int k = 0; k < 18; ++k) {
+            float h1 = gh21(float2(k, 1.7)), h2 = gh21(float2(k, 9.3)), h3 = gh21(float2(k, 4.2));
+            float2 pos = float2(frac(h1 + t * 0.015 * (0.5 + h2)) * (aspect + 0.6) - (aspect + 0.6) * 0.5, frac(h2 - t * 0.02 * (0.5 + h1)) * 1.4 - 0.7);
+            float rad = 0.04 + 0.16 * size * (0.4 + h3);
+            float c = smoothstep(rad, rad * (0.75 - cplx * 0.5), length(p - pos)) * (0.2 + 0.3 * h2);
+            col += lerp(ca, cb, h1) * c;
+        }
+        col *= lerp(1, 0.75 + 0.4 * pulse, pulseAmt);
+    } else if (type == 14) {    // nuvens
+        float2 q = p * (1.5 + size * 3) + float2(t * 0.05, t * 0.02);
+        float v = gfbm(q + gfbm(q * (1 + cplx) + t * 0.03));
+        col = lerp(cb, ca, smoothstep(0.25, 0.85, v)) * lerp(1, 0.75 + 0.4 * pulse, pulseAmt);
+    } else if (type == 15) {    // partículas
+        col = cb * 0.12 * (1 - uv.y);
+        [unroll] for (int L = 0; L < 3; ++L) {
+            float sc = (12 + L * 10) * (1.5 - size);
+            float2 g = float2(p.x * sc, (p.y + t * (0.05 + 0.04 * L)) * sc) + L * 3.7;
+            float2 id = floor(g), f = frac(g) - 0.5;
+            float h = gh21(id + L * 11.0);
+            f += float2(sin(t + h * 6.28) * 0.25, 0);
+            float s = smoothstep(0.12, 0, length(f)) * step(0.8 - cplx * 0.6, h);
+            col += lerp(ca, cb, h) * s * (0.5 + 0.5 * sin(t * 2 + h * 30));
+        }
+        col *= lerp(1, 0.7 + 0.5 * pulse, pulseAmt);
+    } else if (type == 16) {    // cor lisa
+        col = ca * bright;
+    } else if (type >= 18) {    // padrões para mapping (caixas, paredes): repetem-se bem em loop
+        const float sc = 3.0 + size * 14.0;          // tamanho do padrão (repetições)
+        const float2 q = uv * float2(aspect, 1) * sc;
+        if (type == 18) {           // ondas op-art (zebra)
+            float w = gfbm(q * 0.18 + float2(t * 0.05, -t * 0.04)) * (2 + cplx * 6);
+            float v = sin((q.y + w + t * 0.4) * 3.14159);
+            float l = smoothstep(-0.15, 0.15, v);
+            col = lerp(ca * 0.06, cb, l) * bright;
+        } else if (type == 19) {    // grelha néon (calibração / look de mapping)
+            float2 f = abs(frac(q + float2(0, sync ? 0 : t * 0.1)) - 0.5);
+            float line = min(f.x, f.y);
+            float g = smoothstep(0.04 + cplx * 0.06, 0.0, line) + exp(-line * 18) * 0.35;
+            float scan = exp(-abs(frac(uv.y - beats * 0.25) - 0.5) * 40) * pulse;
+            col = lerp(ca, cb, scan) * g * bright + cb * scan * 0.2;
+        } else if (type == 20) {    // riscas diagonais (tipo bengala de Natal)
+            float d = (q.x + q.y) * 0.5 - t * 0.5;
+            float k = frac(d);
+            float st = smoothstep(0.0, 0.03, k) * smoothstep(0.5, 0.47, k);
+            col = lerp(ca, cb, st) * bright;
+        } else if (type == 21) {    // mosaico caleidoscópio (vitral)
+            float2 cell = floor(q * 0.5), f = frac(q * 0.5) - 0.5;
+            float n = 4 + floor(cplx * 8), segA = 6.28318 / n;
+            float aa = atan2(f.y, f.x) + t * 0.15 * (gmod(cell.x + cell.y, 2) * 2 - 1);
+            float rr = length(f);
+            float a2 = abs(gmod(aa, segA) - segA * 0.5);
+            float2 m = float2(cos(a2), sin(a2)) * rr * 6;
+            float id = floor(m.x * 1.5 - beats * 0.5);
+            float h = gh21(float2(id, floor(m.y * 3)));
+            float3 c3 = h < 0.33 ? ca : h < 0.66 ? cb : lerp(ca, cb, 0.5).bgr;
+            float tile = smoothstep(0.05, 0.12, frac(m.x * 1.5)) * smoothstep(0.05, 0.12, frac(m.y * 3));
+            col = c3 * tile * step(rr, 0.5) * bright;
+        } else if (type == 22) {    // manchas de luz (blobs) em pontos de LED
+            float v = gfbm(q * 0.12 + float2(t * 0.06, t * 0.03));
+            float m = smoothstep(0.5 - cplx * 0.15, 0.62, v);
+            float2 dg = frac(q * 4) - 0.5;
+            float ld = smoothstep(0.42, 0.3, length(dg));
+            col = lerp(ca * 0.08, cb, m) * lerp(1, ld, 0.6) * bright;
+        } else if (type == 23) {    // hexágonos a pulsar
+            float2 r = float2(1, 1.7320508), hq = q * 0.8;
+            float2 ha = gmod(hq, r) - r * 0.5, hb = gmod(hq - r * 0.5, r) - r * 0.5;
+            float2 gv = dot(ha, ha) < dot(hb, hb) ? ha : hb;
+            float2 hid = hq - gv;
+            float e = max(abs(gv.x) * 0.866 + abs(gv.y) * 0.5, abs(gv.y));
+            float edge = smoothstep(0.5, 0.44 - cplx * 0.1, e);
+            float ph = gh21(floor(hid * 10)) ;
+            float lit = exp(-gmod(bn + floor(ph * 8), 8) * 1.2) ;
+            col = lerp(ca * 0.25, cb, lit) * edge * (0.4 + 0.6 * bright);
+        } else if (type == 24) {    // labirinto (truchet)
+            float2 cell = floor(q), f = frac(q) - 0.5;
+            if (gh21(cell + floor(beats * 0.25) * 0.37 * (cplx > 0.5 ? 1 : 0)) > 0.5) f.x = -f.x;
+            float d = abs(abs(f.x + f.y) - 0.5) / 1.4142;
+            float a2 = min(length(f - 0.5), length(f + 0.5));
+            d = min(d, abs(a2 - 0.5));
+            float l = smoothstep(0.09, 0.03, d);
+            float flow = 0.5 + 0.5 * sin((q.x + q.y) * 0.7 - t * 2);
+            col = lerp(ca, cb, flow) * l * bright;
+        } else {                    // pontos (meio-tom) em onda
+            float2 cell = floor(q * 1.5), f = frac(q * 1.5) - 0.5;
+            float w = 0.5 + 0.5 * sin(length(cell / sc - float2(aspect, 1) * 0.5) * (6 + cplx * 20) - t * 2);
+            float d = smoothstep(0.45 * w + 0.03, 0.45 * w, length(f));
+            col = lerp(ca, cb, w) * d * bright;
+        }
+)HLSL"
+R"HLSL(
+    } else if (type == 17) {    // contorno das slices (como o SliceTracer)
+        const float2 P = uv * res;
+        const int n = (int)gPolyInfo.x;
+        const int mode = (int)(gFxA[2].y + 0.5);
+        const float nt = clamp(floor(gFxA[2].z + 0.5), 1, 4);
+        const float fillAmt = saturate(gFxA[2].w);
+        const float thick = 1.0 + size * 14.0;
+        const float glowW = 1.0 + inten * 24.0;
+        const float trail = 0.03 + cplx * 0.6;
+        [loop] for (int k = 0; k < 64; ++k) {
+            if (k >= n) break;
+            float4 q0 = gPoly[k * 2], q1 = gPoly[k * 2 + 1];
+            float2 v0 = q0.xy * res, v1 = q0.zw * res, v2 = q1.xy * res, v3 = q1.zw * res;
+            float l0 = length(v1 - v0), l1 = length(v2 - v1), l2 = length(v3 - v2), l3 = length(v0 - v3);
+            float per = max(l0 + l1 + l2 + l3, 1);
+            float h, d, best, bu;
+            best = gSegDist(P, v0, v1, h); bu = h * l0;
+            d = gSegDist(P, v1, v2, h); if (d < best) { best = d; bu = l0 + h * l1; }
+            d = gSegDist(P, v2, v3, h); if (d < best) { best = d; bu = l0 + l1 + h * l2; }
+            d = gSegDist(P, v3, v0, h); if (d < best) { best = d; bu = l0 + l1 + l2 + h * l3; }
+            bu /= per;
+            // dentro do quadrilátero (convexo)?
+            float c0 = (v1.x - v0.x) * (P.y - v0.y) - (v1.y - v0.y) * (P.x - v0.x);
+            float c1 = (v2.x - v1.x) * (P.y - v1.y) - (v2.y - v1.y) * (P.x - v1.x);
+            float c2 = (v3.x - v2.x) * (P.y - v2.y) - (v3.y - v2.y) * (P.x - v2.x);
+            float c3 = (v0.x - v3.x) * (P.y - v3.y) - (v0.y - v3.y) * (P.x - v3.x);
+            bool inside = (c0 >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0) || (c0 <= 0 && c1 <= 0 && c2 <= 0 && c3 <= 0);
+            float core = smoothstep(thick + 1.0, thick * 0.5, best);
+            float glow = exp(-best / glowW) * 0.55 * inten;
+            float edge = max(core, glow);
+            float lit;
+            float3 c;
+            if (mode == 0) {            // contorno + luzes a correr pelo perímetro
+                float tr = 0;
+                [unroll] for (int j = 0; j < 4; ++j) {
+                    if (j < nt) {
+                        float head = frac(t * 0.25 + j / nt + k * 0.137);
+                        tr = max(tr, exp(-frac(head - bu) / trail));
+                    }
+                }
+                c = lerp(ca * 0.35, cb, tr) * bright;
+                lit = 0.35 + 0.65 * tr;
+            } else if (mode == 1) {     // radar a partir do centro
+                float2 cc = res * 0.5;
+                float a = atan2(P.y - cc.y, P.x - cc.x);
+                float sw = frac(beats * 0.25) * 6.28318 - 3.14159;
+                lit = exp(-gmod(sw - a, 6.28318) / (0.2 + trail * 3));
+                c = lerp(ca * 0.15, cb, lit);
+            } else if (mode == 2) {     // sequência: uma slice de cada vez, na batida
+                lit = exp(-gmod(bn - k, max((float)n, 1)) * (2.6 - cplx * 2.2));
+                c = lerp(ca * 0.08, cb, lit) * (0.5 + 0.5 * pulse);
+            } else {                    // strobe por grupos (pares / ímpares alternam)
+                lit = gmod(k + bn, 2) < 0.5 ? 1.0 : 0.04;
+                c = lerp(ca, cb, gmod(k, 2)) * lit * (0.3 + 0.9 * pulse);
+            }
+            col += c * edge;
+            if (inside && fillAmt > 0) col += lerp(ca, cb, 0.5) * fillAmt * lit * 0.6 * (mode == 0 ? bright : 1);
+        }
+    }
+
+    col *= 0.4 + inten * 1.2;
+    col = saturate(col);
+    float a = gFxA[2].x > 0.5 ? saturate(max(col.r, max(col.g, col.b)) * 1.5) : 1.0;
+    return float4(col, a);
+}
 )HLSL";
 
 struct CBData {
@@ -293,7 +590,7 @@ bool Gfx::compileShaders(std::string* err) {
     auto vs = compile("VS", "vs_5_0", err);
     if (!vs) return false;
     if (FAILED(m_dev->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &m_vs))) return false;
-    const char* names[] = {"PS_RGBA", "PS_YUV", "PS_YCoCg", "PS_YCoCgAlpha", "PS_Test", "PS_Solid", "PS_Warp", "PS_WarpTest", "PS_Video", "PS_Fx"};
+    const char* names[] = {"PS_RGBA", "PS_YUV", "PS_YCoCg", "PS_YCoCgAlpha", "PS_Test", "PS_Solid", "PS_Warp", "PS_WarpTest", "PS_Video", "PS_Fx", "PS_Gen"};
     for (int i = 0; i < (int)PSKind::Count; ++i) {
         auto ps = compile(names[i], "ps_5_0", err);
         if (!ps) return false;
@@ -370,6 +667,11 @@ bool Gfx::init(const std::string& preferredGpu, std::string* err) {
     bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     m_dev->CreateBuffer(&bd, nullptr, &m_cb);
+    {
+        D3D11_BUFFER_DESC pd = bd;
+        pd.ByteWidth = 16 * (1 + 128);   // gPolyInfo + 64 quads × 2 float4
+        m_dev->CreateBuffer(&pd, nullptr, &m_cbPoly);
+    }
 
     D3D11_SAMPLER_DESC sd{};
     // anisotrópico: superfícies muito inclinadas (perspetiva) ficam nítidas sem serrilhado
@@ -413,7 +715,7 @@ void Gfx::shutdown() {
     if (m_ctx) { m_ctx->ClearState(); m_ctx->Flush(); }
     for (auto& p : m_ps) p.Reset();
     for (auto& b : m_blend) b.Reset();
-    m_vs.Reset(); m_cb.Reset(); m_sampLinear.Reset(); m_sampPoint.Reset();
+    m_vs.Reset(); m_cb.Reset(); m_cbPoly.Reset(); m_sampLinear.Reset(); m_sampPoint.Reset();
     m_rsNormal.Reset(); m_rsScissor.Reset();
     m_ctx.Reset(); m_dev.Reset(); m_adapter.Reset(); m_factory.Reset();
 }
@@ -537,6 +839,18 @@ void Gfx::drawQuad(const QuadParams& q) {
     m_ctx->VSSetConstantBuffers(0, 1, m_cb.GetAddressOf());
     m_ctx->PSSetShader(m_ps[(int)q.ps].Get(), nullptr, 0);
     m_ctx->PSSetConstantBuffers(0, 1, m_cb.GetAddressOf());
+    if (q.ps == PSKind::Gen && m_cbPoly) {
+        D3D11_MAPPED_SUBRESOURCE pm;
+        if (SUCCEEDED(m_ctx->Map(m_cbPoly.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &pm))) {
+            float* d = (float*)pm.pData;
+            memset(d, 0, 16 * (1 + 128));
+            int n = std::clamp(q.polyCount, 0, 64);
+            d[0] = (float)(q.polys ? n : 0);
+            if (q.polys && n > 0) memcpy(d + 4, q.polys, sizeof(float) * 8 * n);
+            m_ctx->Unmap(m_cbPoly.Get(), 0);
+        }
+        m_ctx->PSSetConstantBuffers(1, 1, m_cbPoly.GetAddressOf());
+    }
     ID3D11ShaderResourceView* srvs[2] = {q.srv0, q.srv1};
     m_ctx->PSSetShaderResources(0, 2, srvs);
     ID3D11SamplerState* s = q.pointSample ? m_sampPoint.Get() : m_sampLinear.Get();
