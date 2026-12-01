@@ -423,8 +423,8 @@ float4 PS_Gen(VSOut i) : SV_Target {
             col = lerp(ca * 0.06, cb, l) * bright;
         } else if (type == 19) {    // grelha néon (calibração / look de mapping)
             float2 f = abs(frac(q + float2(0, sync ? 0 : t * 0.1)) - 0.5);
-            float line = min(f.x, f.y);
-            float g = smoothstep(0.04 + cplx * 0.06, 0.0, line) + exp(-line * 18) * 0.35;
+            float ln = min(f.x, f.y);
+            float g = smoothstep(0.04 + cplx * 0.06, 0.0, ln) + exp(-ln * 18) * 0.35;
             float scan = exp(-abs(frac(uv.y - beats * 0.25) - 0.5) * 40) * pulse;
             col = lerp(ca, cb, scan) * g * bright + cb * scan * 0.2;
         } else if (type == 20) {    // riscas diagonais (tipo bengala de Natal)
